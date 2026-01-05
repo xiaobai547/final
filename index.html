@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>太虚系统 - 终极游戏星图</title>
+<style>
+    :root {
+        --bg: #020207;
+        --accent: #00f3ff;
+        --glass: rgba(255, 255, 255, 0.03);
+    }
+
+    body {
+        margin: 0; background: var(--bg); color: #fff;
+        overflow: hidden; font-family: "Microsoft YaHei", "Orbitron", sans-serif;
+    }
+
+    #canvas-bg { position: fixed; inset: 0; z-index: 0; }
+    
+    .overlay {
+        position: fixed; inset: 0;
+        background: radial-gradient(circle at center, transparent 0%, rgba(0,0,0,0.6) 100%);
+        pointer-events: none; z-index: 1;
+    }
+
+    /* 左侧监测面板 */
+    .system-monitor {
+        position: fixed; top: 30px; left: 30px; width: 240px;
+        border-left: 2px solid var(--accent); padding-left: 15px;
+        font-size: 11px; color: var(--accent); letter-spacing: 1px;
+        z-index: 10; opacity: 0.8;
+    }
+    .monitor-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
+    .bar { height: 2px; background: rgba(0,243,255,0.1); width: 100%; margin-top: 5px; overflow: hidden; }
+    .bar-inner { height: 100%; background: var(--accent); width: 40%; animation: pulse-width 3s infinite linear; }
+
+    @keyframes pulse-width { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+
+    /* 场景结构 */
+    .scene {
+        width: 100vw; height: 100vh;
+        display: flex; justify-content: center; align-items: center;
+        position: relative; z-index: 2;
+    }
+
+    .core-hub {
+        position: relative; width: 160px; height: 160px;
+        display: flex; justify-content: center; align-items: center;
+        border: 1px solid rgba(0,243,255,0.2); border-radius: 50%;
+        background: radial-gradient(circle, rgba(0,243,255,0.1) 0%, transparent 70%);
+        box-shadow: 0 0 60px rgba(0,243,255,0.1);
+        z-index: 5;
+    }
+
+    /* 星球容器 */
+    .planet {
+        position: absolute; width: 80px; height: 80px;
+        background: var(--glass); backdrop-filter: blur(15px);
+        border: 1px solid rgba(255,255,255,0.1); border-radius: 50%;
+        display: flex; flex-direction: column; justify-content: center; align-items: center;
+        cursor: pointer; transition: all 0.6s cubic-bezier(0.23, 1, 0.32, 1);
+        user-select: none;
+    }
+    .planet:hover {
+        background: rgba(255,255,255,0.1);
+        border-color: var(--color);
+        box-shadow: 0 0 40px var(--color);
+        transform: scale(1.1);
+    }
+    .planet-icon { font-size: 22px; margin-bottom: 4px; }
+    .planet-name { font-size: 13px; font-weight: bold; letter-spacing: 2px; }
+
+    /* 游戏节点 */
+    .game-node {
+        position: absolute; width: 75px; height: 75px;
+        background: rgba(0,0,0,0.9); border: 1.5px solid var(--color);
+        border-radius: 50%; display: flex; justify-content: center; align-items: center;
+        font-size: 11px; text-align: center; padding: 6px; box-sizing: border-box;
+        transition: all 0.4s; z-index: 50;
+        animation: node-spawn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) backwards;
+    }
+    @keyframes node-spawn { from { opacity: 0; transform: scale(0) rotate(-45deg); } }
+    .game-node:hover { transform: scale(1.15); background: var(--color); color: #000; font-weight: bold; }
+
+    /* 信息详情卡片 */
+    .info-card {
+        position: fixed; bottom: 40px; right: 40px; width: 340px;
+        background: rgba(4,4,12,0.95); border: 1px solid rgba(0,243,255,0.2);
+        padding: 25px; border-radius: 4px; 
+        clip-path: polygon(0 0, 100% 0, 100% 88%, 92% 100%, 0 100%);
+        transform: translateX(450px); transition: 0.5s cubic-bezier(0.19, 1, 0.22, 1); z-index: 100;
+    }
+    .info-card.active { transform: translateX(0); border-left: 5px solid var(--accent); }
+    .info-card h3 { margin: 0 0 10px 0; color: var(--accent); letter-spacing: 2px; }
+    .info-card p { font-size: 14px; line-height: 1.8; color: #ccc; margin: 0; }
+    .close-btn { margin-top: 20px; font-size: 10px; color: #555; cursor: pointer; text-align: right; }
+    .close-btn:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<canvas id="canvas-bg"></canvas>
+<div class="overlay"></div>
+
+<div class="system-monitor">
+    <div class="monitor-row"><span>核心进程: 太虚OS</span><span id="load-val">检测中...</span></div>
+    <div class="bar"><div class="bar-inner"></div></div>
+    <div style="margin-top:15px">同步坐标_X: <span id="coord-x">0.00</span></div>
+    <div>同步坐标_Y: <span id="coord-y">0.00</span></div>
+    <div style="margin-top:15px">星图节点: 10大分类 / 30余款</div>
+    <div style="margin-top:5px; color:#555">状态: 链路连接已加密</div>
+</div>
+
+<div class="scene">
+    <div class="core-hub">
+        <div style="text-align:center">
+            <div style="font-size:24px; font-weight:900; letter-spacing:4px; color:var(--accent)">太虚</div>
+            <div style="font-size:10px; opacity:0.4; letter-spacing:1px">DATA HUB</div>
+        </div>
+    </div>
+    <div id="orbit-container" style="position:absolute; width:1px; height:1px"></div>
+</div>
+
+<div class="info-card" id="card">
+    <h3 id="card-title">载入中...</h3>
+    <p id="card-desc">等待指令...</p >
+    <div class="close-btn" onclick="closeCard()">[ 确认关闭并返回星图 ]</div>
+</div>
+
+<script>
+    const canvas = document.getElementById('canvas-bg');
+    const ctx = canvas.getContext('2d');
+    let width, height, stars = [], meteors = [];
+
+    // 1. 初始化物理背景
+    function init() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+        stars = Array.from({length: 250}, () => ({
+            x: Math.random() * width, y: Math.random() * height,
+            size: Math.random() * 2, speed: Math.random() * 0.3
+        }));
+    }
+
+    function createMeteor() {
+        if (Math.random() < 0.03) {
+            meteors.push({
+                x: Math.random() * width, y: -50,
+                len: Math.random() * 100 + 50, speed: Math.random() * 12 + 8
+            });
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = '#020207';
+        ctx.fillRect(0, 0, width, height);
+        
+        ctx.fillStyle = '#fff';
+        stars.forEach(s => {
+            ctx.beginPath(); ctx.arc(s.x, s.y, s.size, 0, Math.PI*2); ctx.fill();
+            s.y += s.speed; if(s.y > height) s.y = 0;
+        });
+
+        ctx.strokeStyle = 'rgba(0, 243, 255, 0.3)';
+        meteors.forEach((m, i) => {
+            ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x - m.len, m.y + m.len); ctx.stroke();
+            m.x -= m.speed; m.y += m.speed; if(m.y > height + 100) meteors.splice(i, 1);
+        });
+
+        drawGravityLines();
+        createMeteor();
+        requestAnimationFrame(draw);
+    }
+
+    function drawGravityLines() {
+        const planets = document.querySelectorAll('.planet');
+        const cx = width/2, cy = height/2;
+        planets.forEach(p => {
+            const r = p.getBoundingClientRect();
+            const px = r.left + r.width/2, py = r.top + r.height/2;
+            ctx.beginPath();
+            ctx.strokeStyle = 'rgba(0, 243, 255, 0.06)';
+            ctx.lineWidth = 1;
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+        });
+    }
+
+    // 2. 宏大的中文数据架构
+    const categories = [
+        { name: "动作冒险", icon: "⚔️", color: "#ff2e63", games: [
+            {n: "战神", d: "克雷多斯的父子救赎之旅。"},
+            {n: "艾尔登法环", d: "碎片化叙事的巅峰之作。"},
+            {n: "只狼", d: "拼刀美学的极致体现。"}
+        ]},
+        { name: "竞技射击", icon: "🎯", color: "#00f3ff", games: [
+            {n: "瓦罗兰特", d: "英雄技能与射击的碰撞。"},
+            {n: "APEX", d: "快节奏的高机动大逃杀。"},
+            {n: "CS2", d: "纯粹的战术竞技射击。"}
+        ]},
+        { name: "角色扮演", icon: "🔮", color: "#a252ff", games: [
+            {n: "博德之门3", d: "规则复杂的D&D史诗之作。"},
+            {n: "巫师3", d: "猎魔人的奇幻宏大篇章。"},
+            {n: "赛博朋克", d: "夜之城的科幻迷梦。"}
+        ]},
+        { name: "东方神话", icon: "🐉", color: "#ffd700", games: [
+            {n: "黑神话:悟空", d: "国产首款顶级3A大作。"},
+            {n: "剑星", d: "极具张力的动作表现。"}
+        ]},
+        { name: "体育竞速", icon: "🏎️", color: "#45ff60", games: [
+            {n: "地平线5", d: "开放世界的赛车嘉年华。"},
+            {n: "FC 24", d: "真实的绿茵竞技体验。"}
+        ]},
+        { name: "恐怖生存", icon: "👁️", color: "#ff00ff", games: [
+            {n: "生化危机", d: "重制版带来的经典恐惧。"},
+            {n: "心灵杀手", d: "叙事诡谲的惊悚佳作。"}
+        ]},
+        { name: "开放世界", icon: "🌍", color: "#0080ff", games: [
+            {n: "大镖客2", d: "西部时代的凄凉挽歌。"},
+            {n: "塞尔达", d: "想象力的终极旷野。"}
+        ]},
+        { name: "策略模拟", icon: "🧩", color: "#ff8800", games: [
+            {n: "文明6", d: "再来一回合的魔力。"},
+            {n: "全战三国", d: "波澜壮阔的三国战场。"}
+        ]},
+        { name: "独立神作", icon: "💡", color: "#00ffcc", games: [
+            {n: "哈迪斯", d: "动作Roguelike的标杆。"},
+            {n: "极乐迪斯科", d: "深邃的文字与灵魂拷问。"}
+        ]},
+        { name: "二次元", icon: "⭐", color: "#ff99aa", games: [
+            {n: "原神", d: "跨越七国的幻想冒险。"},
+            {n: "绝区零", d: "潮酷感十足的都市动作。"}
+        ]}
+    ];
+
+    const container = document.getElementById('orbit-container');
+    let rotation = 0;
+
+    categories.forEach((cat, i) => {
+        const planet = document.createElement('div');
+        planet.className = 'planet';
+        planet.style.setProperty('--color', cat.color);
+        
+        const angle = (i / categories.length) * Math.PI * 2;
+        const radius = 320;
+        
+        planet.innerHTML = `<span class="planet-icon">${cat.icon}</span><span class="planet-name">${cat.name}</span>`;
+        
+        const updatePos = () => {
+            const currentAngle = angle + rotation;
+            planet.style.left = `${Math.cos(currentAngle) * radius}px`;
+            planet.style.top = `${Math.sin(currentAngle) * radius}px`;
+            planet.style.marginLeft = "-40px";
+            planet.style.marginTop = "-40px";
+        };
+
+        planet.onclick = (e) => {
+            e.stopPropagation();
+            spawnNodes(planet, cat);
+        };
+
+        container.appendChild(planet);
+        setInterval(updatePos, 16);
+    });
+
+    setInterval(() => rotation += 0.0015, 16);
+
+    function spawnNodes(parent, cat) {
+        document.querySelectorAll('.game-node').forEach(n => n.remove());
+        cat.games.forEach((g, i) => {
+            const node = document.createElement('div');
+            node.className = 'game-node';
+            node.style.setProperty('--color', cat.color);
+            node.innerText = g.n;
+            
+            const subAngle = (i / cat.games.length) * Math.PI * 2;
+            const subR = 110;
+            node.style.left = `${Math.cos(subAngle) * subR}px`;
+            node.style.top = `${Math.sin(subAngle) * subR}px`;
+            node.style.marginLeft = "-37px";
+            node.style.marginTop = "-37px";
+            
+            node.onclick = (e) => {
+                e.stopPropagation();
+                showCard(g.n, g.d, cat.color);
+            };
+            parent.appendChild(node);
+        });
+    }
+
+    function showCard(t, d, c) {
+        const card = document.getElementById('card');
+        document.getElementById('card-title').innerText = t;
+        document.getElementById('card-desc').innerText = d;
+        card.style.setProperty('--accent', c);
+        card.classList.add('active');
+    }
+
+    function closeCard() { document.getElementById('card').classList.remove('active'); }
+
+    window.onmousemove = (e) => {
+        document.getElementById('coord-x').innerText = (e.clientX).toFixed(0);
+        document.getElementById('coord-y').innerText = (e.clientY).toFixed(0);
+        document.getElementById('load-val').innerText = Math.floor(Math.random()*5 + 95) + "% 负荷";
+    };
+
+    window.onresize = init;
+    init(); draw();
+</script>
+</body>
+</html>
